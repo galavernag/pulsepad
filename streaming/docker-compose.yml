@@ -1,0 +1,169 @@
+name: media-server
+
+networks:
+  proxy:
+    driver: bridge
+
+services:
+  # ---------------------------------------------------------------
+  # Traefik — reverse proxy / dashboard em https://127.0.0.1/
+  # ---------------------------------------------------------------
+  traefik:
+    image: traefik:v3
+    container_name: traefik
+    restart: unless-stopped
+    command:
+      - --api.dashboard=true
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      - --entrypoints.web.address=:80
+      - --entrypoints.websecure.address=:443
+      # redireciona todo HTTP para HTTPS
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # configurações dinâmicas (certificados TLS próprios, etc.)
+      - ./media-server/containers/traefik:/etc/traefik/dynamic
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      # https://127.0.0.1/ -> redireciona para o dashboard
+      - traefik.http.routers.traefik-root.rule=Path(`/`)
+      - traefik.http.routers.traefik-root.entrypoints=websecure
+      - traefik.http.routers.traefik-root.tls=true
+      - traefik.http.routers.traefik-root.service=api@internal
+      - traefik.http.routers.traefik-root.middlewares=root-to-dashboard
+      - traefik.http.middlewares.root-to-dashboard.redirectregex.regex=^(https?://[^/]+)/$$
+      - traefik.http.middlewares.root-to-dashboard.redirectregex.replacement=$${1}/dashboard/
+      # dashboard e API interna do Traefik
+      - traefik.http.routers.traefik-dashboard.rule=PathPrefix(`/dashboard`) || PathPrefix(`/api`)
+      - traefik.http.routers.traefik-dashboard.entrypoints=websecure
+      - traefik.http.routers.traefik-dashboard.tls=true
+      - traefik.http.routers.traefik-dashboard.service=api@internal
+
+  # ---------------------------------------------------------------
+  # Prowlarr — gerenciador de indexers | https://127.0.0.1/prowlarr
+  # (UrlBase=/prowlarr já vem pré-configurada em containers/prowlarr/config.xml,
+  #  por isso não há stripprefix aqui)
+  # ---------------------------------------------------------------
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./media-server/containers/prowlarr:/config
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.prowlarr.rule=PathPrefix(`/prowlarr`)
+      - traefik.http.routers.prowlarr.entrypoints=websecure
+      - traefik.http.routers.prowlarr.tls=true
+      - traefik.http.services.prowlarr.loadbalancer.server.port=9696
+
+  # ---------------------------------------------------------------
+  # Overseerr — pedidos de mídia | https://127.0.0.1/overseerr
+  # Atenção: a imagem antiga (sctx/overseerr) foi substituída pela
+  # mantida pelo LinuxServer.io (lscr.io/linuxserver/overseerr).
+  # ---------------------------------------------------------------
+  overseerr:
+    image: lscr.io/linuxserver/overseerr:latest
+    container_name: overseerr
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./media-server/containers/overseerr:/config
+    # fallback de acesso direto, pois o Overseerr não suporta
+    # oficialmente ser servido em subcaminho (ver README)
+    ports:
+      - "127.0.0.1:5055:5055"
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.overseerr.rule=PathPrefix(`/overseerr`)
+      - traefik.http.routers.overseerr.entrypoints=websecure
+      - traefik.http.routers.overseerr.tls=true
+      - traefik.http.routers.overseerr.middlewares=overseerr-strip
+      - traefik.http.middlewares.overseerr-strip.stripprefix.prefixes=/overseerr
+      - traefik.http.services.overseerr.loadbalancer.server.port=5055
+
+  # ---------------------------------------------------------------
+  # Plex — servidor de mídia | https://127.0.0.1/plex/web
+  # ---------------------------------------------------------------
+  plex:
+    image: lscr.io/linuxserver/plex:latest
+    container_name: plex
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Sao_Paulo}
+      - VERSION=docker
+      - PLEX_CLAIM=${PLEX_CLAIM:-}
+    volumes:
+      - ./media-server/containers/plex:/config
+      - ./media-server/media/movies:/data/movies
+      - ./media-server/media/tv-shows:/data/tv-shows
+      - ./media-server/media/animes:/data/animes
+    # acesso direto recomendado para apps/clientes Plex
+    ports:
+      - "127.0.0.1:32400:32400"
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.plex.rule=PathPrefix(`/plex`)
+      - traefik.http.routers.plex.entrypoints=websecure
+      - traefik.http.routers.plex.tls=true
+      - traefik.http.routers.plex.middlewares=plex-strip
+      - traefik.http.middlewares.plex-strip.stripprefix.prefixes=/plex
+      - traefik.http.services.plex.loadbalancer.server.port=32400
+
+  # ---------------------------------------------------------------
+  # Transmission — cliente torrent | https://127.0.0.1/transmission
+  # (a UI web já vive nativamente em /transmission, sem stripprefix)
+  # ---------------------------------------------------------------
+  transmission:
+    image: lscr.io/linuxserver/transmission:latest
+    container_name: transmission
+    restart: unless-stopped
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-America/Sao_Paulo}
+      # deixe em branco para desabilitar autenticação
+      - USER=${TRANSMISSION_USER:-}
+      - PASS=${TRANSMISSION_PASS:-}
+    volumes:
+      - ./media-server/containers/transmission:/config
+      - ./media-server/downloads:/downloads
+      - ./media-server/downloads/watch:/watch
+      # acesso à biblioteca para mover downloads concluídos
+      - ./media-server/media:/media
+    ports:
+      # porta de peers do BitTorrent
+      - "51413:51413"
+      - "51413:51413/udp"
+    networks:
+      - proxy
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.transmission.rule=PathPrefix(`/transmission`)
+      - traefik.http.routers.transmission.entrypoints=websecure
+      - traefik.http.routers.transmission.tls=true
+      - traefik.http.services.transmission.loadbalancer.server.port=9091

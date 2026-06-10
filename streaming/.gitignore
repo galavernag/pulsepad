@@ -1,0 +1,16 @@
+# dados de runtime dos containers (bancos, logs, certificados...)
+media-server/containers/**
+!media-server/containers/**/
+!media-server/containers/**/.gitkeep
+!media-server/containers/prowlarr/config.xml
+
+# arquivos de mídia e downloads
+media-server/media/**
+!media-server/media/**/
+!media-server/media/**/.gitkeep
+media-server/downloads/**
+!media-server/downloads/**/
+!media-server/downloads/**/.gitkeep
+
+# variáveis locais
+.env

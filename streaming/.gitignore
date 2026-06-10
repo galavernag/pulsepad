@@ -1,8 +1,9 @@
-# dados de runtime dos containers (bancos, logs, certificados...)
+# dados de runtime dos containers (bancos, logs, certificados, API keys...)
 media-server/containers/**
 !media-server/containers/**/
 !media-server/containers/**/.gitkeep
-!media-server/containers/prowlarr/config.xml
+# scripts de init são estáticos e versionados
+!media-server/containers/prowlarr-init/**
 
 # arquivos de mídia e downloads
 media-server/media/**

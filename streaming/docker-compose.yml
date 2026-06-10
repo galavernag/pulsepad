@@ -50,8 +50,8 @@ services:
 
   # ---------------------------------------------------------------
   # Prowlarr — gerenciador de indexers | https://127.0.0.1/prowlarr
-  # (UrlBase=/prowlarr já vem pré-configurada em containers/prowlarr/config.xml,
-  #  por isso não há stripprefix aqui)
+  # (UrlBase=/prowlarr é semeada na primeira inicialização pelo script
+  #  em containers/prowlarr-init/, por isso não há stripprefix aqui)
   # ---------------------------------------------------------------
   prowlarr:
     image: lscr.io/linuxserver/prowlarr:latest
@@ -63,6 +63,7 @@ services:
       - TZ=${TZ:-America/Sao_Paulo}
     volumes:
       - ./media-server/containers/prowlarr:/config
+      - ./media-server/containers/prowlarr-init:/custom-cont-init.d:ro
     networks:
       - proxy
     labels:

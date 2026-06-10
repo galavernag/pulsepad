@@ -21,7 +21,7 @@ docker compose up -d
 | Serviço      | URL                                  | Observação |
 | ------------ | ------------------------------------ | ---------- |
 | Traefik      | `https://127.0.0.1/`                 | Redireciona para o dashboard (`/dashboard/`) |
-| Prowlarr     | `https://127.0.0.1/prowlarr`         | `UrlBase` já pré-configurada em `containers/prowlarr/config.xml` |
+| Prowlarr     | `https://127.0.0.1/prowlarr`         | `UrlBase` semeada automaticamente no primeiro boot |
 | Overseerr    | `https://127.0.0.1/overseerr`        | Ver limitação abaixo |
 | Plex         | `https://127.0.0.1/plex/web`         | Ver observações abaixo |
 | Transmission | `https://127.0.0.1/transmission/web` | A UI já vive nativamente nesse caminho |
@@ -73,10 +73,12 @@ nativa que suporte subcaminho, considere o fork
 
 ### Prowlarr
 
-A `UrlBase=/prowlarr` já vem pré-semeada em
-`media-server/containers/prowlarr/config.xml` — o Prowlarr completa o
-restante do arquivo (porta, API key etc.) na primeira inicialização, então
-o roteamento por caminho funciona sem `stripprefix`.
+A `UrlBase=/prowlarr` é semeada na primeira inicialização pelo script
+`media-server/containers/prowlarr-init/10-preseed-urlbase.sh` (executado
+automaticamente pelas imagens LinuxServer via `/custom-cont-init.d`).
+O Prowlarr completa o restante do `config.xml` (porta, API key etc.) no
+primeiro boot, então o roteamento por caminho funciona sem `stripprefix`.
+O `config.xml` gerado contém a API key e por isso **não é versionado**.
 
 ### Transmission
 
